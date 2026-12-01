@@ -1,0 +1,13 @@
+// Создавайте каждую меру отдельно в таблице Backtest.
+MAE = AVERAGE(Backtest[absolute_error])
+RMSE = SQRT(AVERAGE(Backtest[squared_error]))
+MASE = AVERAGE(Backtest[scaled_error])
+Bias = AVERAGE(Backtest[error])
+Observations = COUNTROWS(Backtest)
+Coverage95 =
+VAR ValidRows = FILTER(Backtest, NOT ISBLANK(Backtest[lower_95]) && NOT ISBLANK(Backtest[upper_95]))
+RETURN DIVIDE(COUNTROWS(FILTER(ValidRows, Backtest[actual] >= Backtest[lower_95] && Backtest[actual] <= Backtest[upper_95])), COUNTROWS(ValidRows))
+Actual = AVERAGE(Backtest[actual])
+Prediction = AVERAGE(Backtest[prediction])
+Lower95 = AVERAGE(Backtest[lower_95])
+Upper95 = AVERAGE(Backtest[upper_95])
