@@ -11,6 +11,7 @@ import pandas as pd
 
 MONTHS = 'январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь'.split()
 MACRO_COLUMNS = ('usd_rub_mom', 'brent_mom', 'key_rate')
+FULL_COLUMNS = MACRO_COLUMNS + ('eur_rub_mom', 'm2_mom', 'ppi_mom', 'unemployment_rate')
 
 
 def download(url, path, log_path):
@@ -121,7 +122,7 @@ def add_macro_data(history, raw_dir):
     return validate(merged.reset_index())
 
 
-def collect(start_year, end_year, raw_dir, include_macro=False):
+def collect(start_year, end_year, raw_dir, include_macro=False, include_full=False):
     """ИПЦ из вторичной публикации Росстата и USD/RUB из XML Банка России."""
     raw_dir = Path(raw_dir)
     frames = []
@@ -151,7 +152,12 @@ def collect(start_year, end_year, raw_dir, include_macro=False):
     usd = usd.resample('MS').mean()
     usd['usd_rub_mom'] = usd.usd_rub.pct_change(fill_method=None) * 100
     history = validate(cpi.merge(usd[['usd_rub_mom']], on='date', how='left'))
-    return add_macro_data(history, raw_dir) if include_macro else history
+    if include_macro or include_full:
+        history = add_macro_data(history, raw_dir)
+    if include_full:
+        from .full_data import add_full_data
+        history = add_full_data(history, raw_dir)
+    return history
 
 
 def validate(frame):
@@ -184,7 +190,7 @@ def load_csv(path):
     return validate(pd.read_csv(path))
 
 
-def make_features(frame, include_macro=True):
+def make_features(frame, include_macro=True, include_full=True):
     """Индекс строки — прогнозируемый месяц; все наблюдаемые признаки сдвинуты."""
     index = frame.index.append(pd.DatetimeIndex([frame.index[-1] + pd.offsets.MonthBegin()]))
     history = frame.reindex(index)
@@ -204,6 +210,13 @@ def make_features(frame, include_macro=True):
         if 'key_rate' in history:
             for lag in (1, 3, 6):
                 x[f'key_rate_lag_{lag}'] = history.key_rate.shift(lag)
+        if include_full:
+            factor_lags = {'eur_rub_mom': (1, 2, 3), 'm2_mom': (2, 3, 6),
+                           'ppi_mom': (2, 3, 6), 'unemployment_rate': (2, 3, 6)}
+            for factor, lags in factor_lags.items():
+                if factor in history:
+                    for lag in lags:
+                        x[f'{factor}_lag_{lag}'] = history[factor].shift(lag)
     x['month_sin'] = np.sin(2 * np.pi * index.month / 12)
     x['month_cos'] = np.cos(2 * np.pi * index.month / 12)
     ready = x.dropna()

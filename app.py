@@ -9,7 +9,7 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'src'))
-from inflation_pas.data import load_csv, validate, collect, MACRO_COLUMNS
+from inflation_pas.data import load_csv, validate, collect, MACRO_COLUMNS, FULL_COLUMNS
 from inflation_pas.service import run_analysis, export_zip
 
 st.set_page_config(page_title='Прогноз инфляции • ПАС', page_icon='📈', layout='wide')
@@ -18,12 +18,15 @@ st.caption('Россия · горизонт один месяц · линейн
 with st.sidebar:
     st.header('Данные и расчет')
     source = st.radio('Источник', ['Контрольный набор', 'Загрузить CSV', 'Обновить из сети'])
-    factors = st.selectbox('Факторы регрессии', ['USD/RUB + Brent + ключевая ставка', 'Базовая: USD/RUB'])
-    include_macro = factors == 'USD/RUB + Brent + ключевая ставка'
-    upload = st.file_uploader('CSV: date, cpi_mom; факторы: usd_rub_mom, brent_mom, key_rate', type=['csv']) if source == 'Загрузить CSV' else None
+    factors = st.selectbox('Факторы регрессии', ['Полный набор: 7 внешних факторов', 'USD/RUB + Brent + ключевая ставка', 'Базовая: USD/RUB'])
+    include_full = factors == 'Полный набор: 7 внешних факторов'
+    include_macro = factors != 'Базовая: USD/RUB'
+    upload = st.file_uploader('CSV: date, cpi_mom и столбцы выбранных факторов', type=['csv']) if source == 'Загрузить CSV' else None
     months = st.selectbox('Месяцев для проверки', [12, 24, 36], index=2)
     first = st.number_input('Первый год', min_value=2010, max_value=date.today().year, value=2010) if source == 'Обновить из сети' else 2010
-    st.caption('ИПЦ: Audit-it; USD/RUB и ставка: Банк России; Brent: EIA через FRED. Сетевая загрузка может занять несколько минут.')
+    st.caption('ИПЦ: Audit-it; валюты, ставка и М2: Банк России; Brent: EIA/FRED; ИЦП и безработица: IMF IFS через DBnomics.')
+    if include_full:
+        st.caption('Полный контрольный набор: 10.2013–09.2024. Новые месяцы ИЦП и безработицы не подставляются искусственно. Набор из трёх факторов сохранён по 09.2026.')
     clicked = st.button('Запустить анализ', type='primary')
 
 if clicked:
@@ -32,17 +35,19 @@ if clicked:
     try:
         with st.spinner('Подготовка данных и временная проверка моделей…'):
             if source == 'Контрольный набор':
-                dataset = 'monthly_macro.csv' if include_macro else 'monthly.csv'
+                dataset = 'monthly_full.csv' if include_full else ('monthly_macro.csv' if include_macro else 'monthly.csv')
                 history = load_csv(ROOT / 'data/reference' / dataset)
             elif source == 'Загрузить CSV':
                 if upload is None:
                     raise ValueError('Выберите CSV перед запуском анализа.')
                 history = validate(pd.read_csv(upload))
             else:
-                history = collect(int(first), date.today().year, ROOT / 'data/raw', include_macro=include_macro)
+                history = collect(int(first), date.today().year, ROOT / 'data/raw', include_macro=include_macro, include_full=include_full)
+            if include_full and not set(FULL_COLUMNS).issubset(history.columns):
+                raise ValueError('Для полного набора нужны usd_rub_mom, eur_rub_mom, brent_mom, key_rate, m2_mom, ppi_mom, unemployment_rate. Добавьте их в CSV или выберите другой набор факторов.')
             if include_macro and not set(MACRO_COLUMNS).issubset(history.columns):
                 raise ValueError('Для трёх внешних факторов нужны usd_rub_mom, brent_mom и key_rate. Добавьте их в CSV или выберите базовую регрессию.')
-            st.session_state.result = run_analysis(history, months, include_macro=include_macro)
+            st.session_state.result = run_analysis(history, months, include_macro=include_macro, include_full=include_full)
             st.session_state.run_source = source
             st.session_state.run_factors = factors
         st.success('Расчет завершен')
@@ -55,6 +60,7 @@ if 'result' not in st.session_state:
     st.info('Выберите источник слева и нажмите «Запустить анализ». Для первого запуска используйте контрольный набор.')
     st.markdown('**Формат CSV:** первое число месяца в `date`, месячный прирост в `cpi_mom` (например, `0.8`, а не `100.8`). Не менее 72 непрерывных месяцев без пропусков; для проверки на 36 месяцах — не менее 84.')
     st.caption('Три внешних фактора: usd_rub_mom и brent_mom — месячные изменения в %, key_rate — ставка на конец месяца в % годовых. Лаги инфляции и сезонность добавляются автоматически. Расширенный контрольный набор начинается в октябре 2013 года.')
+    st.caption('Полный набор также включает eur_rub_mom, m2_mom, ppi_mom (месячные изменения в %) и unemployment_rate (уровень безработицы в %). М2, ИЦП и безработица сдвигаются минимум на два месяца относительно целевого месяца.')
     st.stop()
 
 r = st.session_state.result

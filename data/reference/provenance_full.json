@@ -1,0 +1,47 @@
+{
+  "created_at": "2026-12-16 18:01:53.852491+00:00",
+  "start": "2013-10-01",
+  "end": "2024-09-01",
+  "rows": 132,
+  "sha256": "758f63deb194940a65146c6961cfb56ef2c06e70c5d9d6daa10950a140318a0b",
+  "base_history": "monthly_macro.csv",
+  "sources": {
+    "m2": "https://www.cbr.ru/vfs/statistics/credit_statistics/monetary_agg.xlsx",
+    "eur": "https://www.cbr.ru/scripts/XML_dynamic.asp; R01239",
+    "ppi": "https://api.db.nomics.world/v22/series/IMF/IFS/M.RU.PPPI_IX?observations=1",
+    "unemployment": "https://api.db.nomics.world/v22/series/IMF/IFS/M.RU.LUR_PT?observations=1"
+  },
+  "raw_sha256": {
+    "m2.xlsx": "9499d4ffb9d17688b77fb94682325215d940f919afd1e49adb101f925a5c138c",
+    "eur.xml": "186f47dcc3c8ff24c8da797fe4f095796e0e3752d31e4a4f27bcb50d15e751cc",
+    "ppi_ifs.json": "3e6799ed95a8c82972e9580ac6e29321d3657a7aff63a5085e4ed5f7dcea4141",
+    "unemployment_ifs.json": "81d0c01a5a4213630a2c43239e13c5adafd2176aae6324ee308374139b4e9d7b"
+  },
+  "units": {
+    "cpi_mom": "percent month-on-month",
+    "usd_rub_mom": "percent month-on-month",
+    "brent_usd": "USD/barrel",
+    "brent_mom": "percent month-on-month",
+    "key_rate": "percent per annum",
+    "eur_rub": "RUB per EUR monthly mean",
+    "eur_rub_mom": "percent month-on-month",
+    "m2_bn": "billion RUB, end of reference month",
+    "m2_mom": "percent month-on-month",
+    "ppi_index": "IMF IFS all-commodities producer price index",
+    "ppi_mom": "percent month-on-month",
+    "unemployment_rate": "percent of labour force"
+  },
+  "transforms": {
+    "m2": "CBR stock on day 1 assigned to END OF PREVIOUS MONTH; then pct_change * 100",
+    "eur": "Daily value / nominal; mean of published daily rates; pct_change * 100",
+    "ppi": "All Commodities index, IMF IFS PPPI_IX; pct_change * 100",
+    "unemployment": "IMF IFS LUR_PT, monthly percentage, untransformed"
+  },
+  "limitations": [
+    "Rosstat direct downloads returned HTTP 503; PPI and unemployment from IMF IFS via DBnomics",
+    "IFS series end September 2024; no imputed extension to 2026",
+    "Current vintages of different sources; historical publication/revision archive not reconstructed",
+    "M2, PPI and unemployment use lags 2, 3, 6 as a publication-delay assumption, not verified historical release dates",
+    "Original CPI, FX and macro snapshots preserved on common period"
+  ]
+}

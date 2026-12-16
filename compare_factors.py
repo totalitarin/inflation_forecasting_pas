@@ -8,29 +8,32 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'src'))
-from inflation_pas.data import load_csv, MACRO_COLUMNS
+from inflation_pas.data import load_csv, MACRO_COLUMNS, FULL_COLUMNS
 from inflation_pas.service import run_analysis, export_zip
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--input', type=Path, default=ROOT / 'data/reference/monthly_macro.csv')
+    parser.add_argument('--input', type=Path, default=ROOT / 'data/reference/monthly_full.csv')
     parser.add_argument('--test-months', type=int, default=36)
-    parser.add_argument('--output', type=Path, default=ROOT / 'reports/generated/macro_comparison')
+    parser.add_argument('--output', type=Path, default=ROOT / 'reports/generated/full_comparison')
     args = parser.parse_args()
     history = load_csv(args.input)
     if not set(MACRO_COLUMNS).issubset(history.columns):
         parser.error('Нужны usd_rub_mom, brent_mom и key_rate')
     args.output.mkdir(parents=True, exist_ok=True)
     metrics = []
-    for label, include_macro in [('baseline', False), ('three_factors', True)]:
-        result = run_analysis(history, args.test_months, include_macro=include_macro)
+    modes = [('baseline', False, False), ('three_factors', True, False)]
+    if set(FULL_COLUMNS).issubset(history.columns):
+        modes.append(('full_factors', True, True))
+    for label, include_macro, include_full in modes:
+        result = run_analysis(history, args.test_months, include_macro=include_macro, include_full=include_full)
         summary = result['metrics'].assign(factor_set=label, n_features=len(result['features']))
         metrics.append(summary)
         result['backtest'].to_csv(args.output / f'{label}_backtest.csv', index=False)
         result['coefficients'].to_csv(args.output / f'{label}_coefficients.csv', index=False)
         result['forecasts'].to_csv(args.output / f'{label}_forecast.csv', index=False)
-        if include_macro:
+        if label == modes[-1][0]:
             (args.output / 'inflation_powerbi.zip').write_bytes(export_zip(result))
             (args.output / 'features.json').write_text(json.dumps(result['features'], indent=2))
     comparison = pd.concat(metrics, ignore_index=True)
