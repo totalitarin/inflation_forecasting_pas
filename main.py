@@ -13,8 +13,10 @@ from inflation_pas.visualization import save_figures
 
 def main():
     parser = argparse.ArgumentParser(description='Прогноз месячной инфляции: LinearRegression и Ridge')
-    parser.add_argument('--input', type=Path, help='CSV: date,cpi_mom[,usd_rub_mom]')
+    parser.add_argument('--input', type=Path, help='CSV: date,cpi_mom[,usd_rub_mom,brent_mom,key_rate]')
     parser.add_argument('--download', action='store_true', help='Загрузить ИПЦ Audit-it и курс Банка России')
+    parser.add_argument('--macro', action='store_true', help='При сетевой загрузке добавить Brent и ключевую ставку')
+    parser.add_argument('--baseline', action='store_true', help='Исключить Brent и ставку из признаков для сравнения на том же CSV')
     parser.add_argument('--start-year', type=int, default=2010)
     parser.add_argument('--end-year', type=int, default=date.today().year)
     parser.add_argument('--test-months', type=int, default=36)
@@ -22,9 +24,9 @@ def main():
     args = parser.parse_args()
     if bool(args.input) == args.download:
         parser.error('Укажите ровно один вариант: --input или --download')
-    history = (collect(args.start_year, args.end_year, Path('data/raw'))
+    history = (collect(args.start_year, args.end_year, Path('data/raw'), include_macro=args.macro)
                if args.download else load_csv(args.input))
-    x, y, future_x = make_features(history)
+    x, y, future_x = make_features(history, include_macro=not args.baseline)
     predictions, metrics = evaluate(x, y, history.cpi_mom, args.test_months)
     forecasts, coefficients = forecast(x, y, future_x, predictions)
     args.output.mkdir(parents=True, exist_ok=True)

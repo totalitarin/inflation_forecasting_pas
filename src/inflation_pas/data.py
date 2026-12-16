@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 MONTHS = 'январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь'.split()
+MACRO_COLUMNS = ('usd_rub_mom', 'brent_mom', 'key_rate')
 
 
 def download(url, path, log_path):
@@ -20,7 +21,8 @@ def download(url, path, log_path):
     try:
         for attempt in range(3):
             try:
-                with urlopen(Request(url, headers={'User-Agent': 'InflationPAS/1.0'}), timeout=30) as response:
+                # FRED отклоняет часть нестандартных User-Agent; стандартный urllib работает и без ключа API.
+                with urlopen(Request(url), timeout=30) as response:
                     body = response.read()
                 break
             except Exception:
@@ -61,7 +63,65 @@ def parse_cpi_html(text):
     return pd.DataFrame(records)
 
 
-def collect(start_year, end_year, raw_dir):
+def parse_brent_csv(text):
+    """FRED/EIA DCOILBRENTEU: средняя цена за месяц и её прирост, %."""
+    daily = pd.read_csv(StringIO(text), na_values=['.'])
+    if not {'observation_date', 'DCOILBRENTEU'}.issubset(daily.columns):
+        raise ValueError('Не распознан CSV Brent из FRED')
+    daily['date'] = pd.to_datetime(daily.observation_date, errors='raise')
+    daily['brent_usd'] = pd.to_numeric(daily.DCOILBRENTEU, errors='raise')
+    daily = daily.dropna(subset=['brent_usd']).sort_values('date')
+    if daily.empty or daily.date.duplicated().any() or (daily.brent_usd <= 0).any():
+        raise ValueError('Пустой или некорректный ряд Brent')
+    monthly = daily.set_index('date')[['brent_usd']].resample('MS').mean()
+    monthly['brent_mom'] = monthly.brent_usd.pct_change(fill_method=None) * 100
+    return monthly
+
+
+def parse_key_rate_html(text):
+    """Банк России: ставка на конец месяца, % годовых; до 09.2013 не заполняется."""
+    for table in pd.read_html(StringIO(text), decimal=',', thousands=None):
+        if len(table.columns) < 2:
+            continue
+        dates = pd.to_datetime(table.iloc[:, 0], format='%d.%m.%Y', errors='coerce')
+        values = pd.to_numeric(table.iloc[:, 1].astype(str).str.replace(',', '.'), errors='coerce')
+        valid = dates.notna() & values.notna()
+        if not valid.any():
+            continue
+        daily = pd.DataFrame({'date': dates[valid], 'key_rate': values[valid]})
+        if daily.date.duplicated().any() or (daily.key_rate < 0).any():
+            raise ValueError('Некорректная история ключевой ставки')
+        return daily.sort_values('date').set_index('date').resample('MS').last()
+    raise ValueError('Таблица ключевой ставки Банка России не распознана')
+
+
+def add_macro_data(history, raw_dir):
+    """Добавляет Brent и ставку; обрезает только края общего опубликованного периода."""
+    raw_dir = Path(raw_dir)
+    end = history.index[-1] + pd.offsets.MonthEnd()
+    key_url = ('https://www.cbr.ru/hd_base/KeyRate/?UniDbQuery.Posted=True'
+               f'&UniDbQuery.From=17.09.2013&UniDbQuery.To={end:%d.%m.%Y}')
+    brent_url = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=DCOILBRENTEU'
+    brent_body = download(brent_url, raw_dir / 'brent.csv', raw_dir / 'downloads.jsonl')
+    key_body = download(key_url, raw_dir / 'key_rate.html', raw_dir / 'downloads.jsonl')
+    brent = parse_brent_csv(brent_body.decode('utf-8-sig'))
+    key = parse_key_rate_html(key_body.decode('utf-8-sig'))
+    # Текущий незаконченный месяц не считается полным наблюдением.
+    last_complete = pd.Timestamp.now().to_period('M').to_timestamp() - pd.offsets.MonthBegin()
+    brent = brent.loc[:last_complete]
+    key = key.loc[:last_complete]
+    # В сентябре 2013 ставка введена посреди месяца: начинаем с октября.
+    start = max(history.index[0], pd.Timestamp('2013-10-01'), brent.brent_mom.first_valid_index())
+    stop = min(history.index[-1], brent.brent_mom.last_valid_index(), key.key_rate.last_valid_index())
+    merged = history.drop(columns=['brent_usd', 'brent_mom', 'key_rate'], errors='ignore').join(brent).join(key)
+    merged = merged.loc[start:stop]
+    if merged.empty:
+        raise ValueError('Нет общего периода для инфляции, Brent и ключевой ставки')
+    # Пропуски внутри истории не интерполируются и не удаляются молча.
+    return validate(merged.reset_index())
+
+
+def collect(start_year, end_year, raw_dir, include_macro=False):
     """ИПЦ из вторичной публикации Росстата и USD/RUB из XML Банка России."""
     raw_dir = Path(raw_dir)
     frames = []
@@ -90,7 +150,8 @@ def collect(start_year, end_year, raw_dir):
     usd = pd.DataFrame(rates, columns=['date', 'usd_rub']).drop_duplicates('date').set_index('date')
     usd = usd.resample('MS').mean()
     usd['usd_rub_mom'] = usd.usd_rub.pct_change(fill_method=None) * 100
-    return validate(cpi.merge(usd[['usd_rub_mom']], on='date', how='left'))
+    history = validate(cpi.merge(usd[['usd_rub_mom']], on='date', how='left'))
+    return add_macro_data(history, raw_dir) if include_macro else history
 
 
 def validate(frame):
@@ -123,7 +184,7 @@ def load_csv(path):
     return validate(pd.read_csv(path))
 
 
-def make_features(frame):
+def make_features(frame, include_macro=True):
     """Индекс строки — прогнозируемый месяц; все наблюдаемые признаки сдвинуты."""
     index = frame.index.append(pd.DatetimeIndex([frame.index[-1] + pd.offsets.MonthBegin()]))
     history = frame.reindex(index)
@@ -136,6 +197,13 @@ def make_features(frame):
     if 'usd_rub_mom' in history:
         for lag in (1, 2, 3):
             x[f'usd_change_lag_{lag}'] = history.usd_rub_mom.shift(lag)
+    if include_macro:
+        if 'brent_mom' in history:
+            for lag in (1, 2, 3):
+                x[f'brent_change_lag_{lag}'] = history.brent_mom.shift(lag)
+        if 'key_rate' in history:
+            for lag in (1, 3, 6):
+                x[f'key_rate_lag_{lag}'] = history.key_rate.shift(lag)
     x['month_sin'] = np.sin(2 * np.pi * index.month / 12)
     x['month_cos'] = np.cos(2 * np.pi * index.month / 12)
     ready = x.dropna()

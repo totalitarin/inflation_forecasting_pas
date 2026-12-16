@@ -7,12 +7,13 @@ from .data import make_features
 from .analysis import evaluate, forecast
 
 
-def run_analysis(history, months=36):
-    x, y, future = make_features(history)
+def run_analysis(history, months=36, include_macro=True):
+    x, y, future = make_features(history, include_macro=include_macro)
     backtest, metrics = evaluate(x, y, history.cpi_mom, months)
     forecasts, coefficients = forecast(x, y, future, backtest)
     return {'history': history, 'backtest': backtest, 'metrics': metrics,
-            'forecasts': pd.DataFrame(forecasts), 'coefficients': coefficients}
+            'forecasts': pd.DataFrame(forecasts), 'coefficients': coefficients,
+            'features': list(x.columns)}
 
 
 def export_tables(result):
@@ -42,6 +43,7 @@ def export_zip(result):
         archive.writestr('metadata.json', json.dumps({
             'last_observation': str(result['history'].index[-1].date()),
             'test_months': int(result['metrics'].n_test.iloc[0]),
+            'features': result.get('features', []),
             'units': 'Inflation and errors: percent / percentage points, not fractions',
             'limitation': 'Retrospective latest-vintage backtest; empirical intervals'}, indent=2))
     return stream.getvalue()

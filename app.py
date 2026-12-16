@@ -9,7 +9,7 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'src'))
-from inflation_pas.data import load_csv, validate, collect
+from inflation_pas.data import load_csv, validate, collect, MACRO_COLUMNS
 from inflation_pas.service import run_analysis, export_zip
 
 st.set_page_config(page_title='Прогноз инфляции • ПАС', page_icon='📈', layout='wide')
@@ -18,10 +18,12 @@ st.caption('Россия · горизонт один месяц · линейн
 with st.sidebar:
     st.header('Данные и расчет')
     source = st.radio('Источник', ['Контрольный набор', 'Загрузить CSV', 'Обновить из сети'])
-    upload = st.file_uploader('CSV: date, cpi_mom, usd_rub_mom (необязательно)', type=['csv']) if source == 'Загрузить CSV' else None
+    factors = st.selectbox('Факторы регрессии', ['USD/RUB + Brent + ключевая ставка', 'Базовая: USD/RUB'])
+    include_macro = factors == 'USD/RUB + Brent + ключевая ставка'
+    upload = st.file_uploader('CSV: date, cpi_mom; факторы: usd_rub_mom, brent_mom, key_rate', type=['csv']) if source == 'Загрузить CSV' else None
     months = st.selectbox('Месяцев для проверки', [12, 24, 36], index=2)
     first = st.number_input('Первый год', min_value=2010, max_value=date.today().year, value=2010) if source == 'Обновить из сети' else 2010
-    st.caption('ИПЦ: вторичная публикация Audit-it; USD/RUB: Банк России. Сетевая загрузка может занять несколько минут.')
+    st.caption('ИПЦ: Audit-it; USD/RUB и ставка: Банк России; Brent: EIA через FRED. Сетевая загрузка может занять несколько минут.')
     clicked = st.button('Запустить анализ', type='primary')
 
 if clicked:
@@ -30,15 +32,19 @@ if clicked:
     try:
         with st.spinner('Подготовка данных и временная проверка моделей…'):
             if source == 'Контрольный набор':
-                history = load_csv(ROOT / 'data/reference/monthly.csv')
+                dataset = 'monthly_macro.csv' if include_macro else 'monthly.csv'
+                history = load_csv(ROOT / 'data/reference' / dataset)
             elif source == 'Загрузить CSV':
                 if upload is None:
                     raise ValueError('Выберите CSV перед запуском анализа.')
                 history = validate(pd.read_csv(upload))
             else:
-                history = collect(int(first), date.today().year, ROOT / 'data/raw')
-            st.session_state.result = run_analysis(history, months)
+                history = collect(int(first), date.today().year, ROOT / 'data/raw', include_macro=include_macro)
+            if include_macro and not set(MACRO_COLUMNS).issubset(history.columns):
+                raise ValueError('Для трёх внешних факторов нужны usd_rub_mom, brent_mom и key_rate. Добавьте их в CSV или выберите базовую регрессию.')
+            st.session_state.result = run_analysis(history, months, include_macro=include_macro)
             st.session_state.run_source = source
+            st.session_state.run_factors = factors
         st.success('Расчет завершен')
     except (ValueError, KeyError, OSError, pd.errors.ParserError) as exc:
         st.error(f'Не удалось выполнить расчет: {exc}')
@@ -48,11 +54,13 @@ if clicked:
 if 'result' not in st.session_state:
     st.info('Выберите источник слева и нажмите «Запустить анализ». Для первого запуска используйте контрольный набор.')
     st.markdown('**Формат CSV:** первое число месяца в `date`, месячный прирост в `cpi_mom` (например, `0.8`, а не `100.8`). Не менее 72 непрерывных месяцев без пропусков; для проверки на 36 месяцах — не менее 84.')
+    st.caption('Три внешних фактора: usd_rub_mom и brent_mom — месячные изменения в %, key_rate — ставка на конец месяца в % годовых. Лаги инфляции и сезонность добавляются автоматически. Расширенный контрольный набор начинается в октябре 2013 года.')
     st.stop()
 
 r = st.session_state.result
 history = r['history']
 st.caption(f"Результат запуска: {st.session_state.run_source} · {len(history)} наблюдение(й) · последний факт {history.index[-1]:%m.%Y}. Изменения настроек применяются после нового запуска.")
+st.caption(f"Факторы выполненного расчёта: {st.session_state.run_factors}. Число признаков: {len(r['features'])}. Все наблюдаемые факторы используются с лагами.")
 future = pd.Timestamp(r['forecasts'].date.iloc[0])
 if future.to_period('M') < pd.Timestamp.today().to_period('M'):
     st.warning(f'Прогноз на {future:%m.%Y} — исторический пример: исходные данные заканчиваются {history.index[-1]:%m.%Y}.')

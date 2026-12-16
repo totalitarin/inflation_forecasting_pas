@@ -1,0 +1,26 @@
+{
+  "created_at": "2026-12-16 17:47:21.646946+00:00",
+  "start": "2013-10-01",
+  "end": "2026-09-01",
+  "rows": 156,
+  "sha256": "e03b040b67a1fc3dc7b41bbdee29dc27a8459388db21002f839d1674a51f94ca",
+  "base_history": "monthly.csv; CPI and USD/RUB retained unchanged on the common period",
+  "brent_source": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DCOILBRENTEU",
+  "brent_origin": "U.S. Energy Information Administration via FRED, DCOILBRENTEU",
+  "brent_transform": "Monthly mean of available daily spot prices (USD/barrel); month-on-month percent change",
+  "key_rate_source": "https://www.cbr.ru/hd_base/KeyRate/",
+  "key_rate_transform": "Last published daily value per month, percent per annum; starts October 2013",
+  "units": {
+    "cpi_mom": "percent month-on-month",
+    "usd_rub_mom": "percent month-on-month",
+    "brent_usd": "USD/barrel",
+    "brent_mom": "percent month-on-month",
+    "key_rate": "percent per annum"
+  },
+  "limitations": [
+    "Retrospective latest-vintage data, not a point-in-time archive",
+    "Historical publication dates and revisions not reconstructed",
+    "Brent monthly mean may be published after month end; backtest assumes previous-month data available at forecast origin",
+    "No backfilling before key rate introduction; no interpolation of internal missing months"
+  ]
+}

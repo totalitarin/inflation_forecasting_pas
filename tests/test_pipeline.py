@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 import pandas as pd
-from inflation_pas.data import validate, make_features, parse_cpi_html
+from inflation_pas.data import validate, make_features, parse_cpi_html, parse_brent_csv, parse_key_rate_html
 from inflation_pas.analysis import evaluate, interval
 
 
@@ -13,6 +13,37 @@ def fixture():
 
 
 class PipelineTests(unittest.TestCase):
+    def test_brent_aggregation_and_missing_days(self):
+        text = ('observation_date,DCOILBRENTEU\n2020-01-02,50\n2020-01-03,70\n'
+                '2020-01-04,.\n2020-02-03,66\n2020-03-02,33\n')
+        monthly = parse_brent_csv(text)
+        self.assertEqual(monthly.brent_usd.iloc[0], 60)
+        self.assertAlmostEqual(monthly.brent_mom.iloc[1], 10)
+        self.assertAlmostEqual(monthly.brent_mom.iloc[2], -50)
+
+    def test_key_rate_is_month_end_not_average(self):
+        text = ('<table><tr><th>Дата</th><th>Ставка</th></tr>'
+                '<tr><td>28.02.2020</td><td>6,00</td></tr>'
+                '<tr><td>31.01.2020</td><td>6,25</td></tr>'
+                '<tr><td>10.01.2020</td><td>6,50</td></tr></table>')
+        monthly = parse_key_rate_html(text)
+        self.assertEqual(monthly.key_rate.tolist(), [6.25, 6.0])
+
+    def test_macro_lags_and_baseline_ablation(self):
+        frame = validate(fixture().assign(brent_mom=np.arange(96), key_rate=np.arange(96) / 10))
+        x, _, future = make_features(frame)
+        self.assertEqual(len(x.columns), 17)
+        self.assertEqual(future.brent_change_lag_1.iloc[0], 95)
+        self.assertEqual(future.key_rate_lag_6.iloc[0], 9.0)
+        basic, _, _ = make_features(frame, include_macro=False)
+        self.assertEqual(len(basic.columns), 11)
+        self.assertTrue(basic.index.equals(x.index))
+        cutoff = frame.index[60]
+        changed = frame.copy()
+        changed.loc[cutoff:, ['brent_mom', 'key_rate']] += 100
+        z, _, _ = make_features(changed)
+        pd.testing.assert_frame_equal(x.loc[:cutoff], z.loc[:cutoff])
+
     def test_invalid_history(self):
         for frame in [fixture().drop(index=20), pd.concat([fixture(), fixture().iloc[[0]]]),
                       fixture().assign(cpi_mom=100.5), fixture().assign(cpi_mom=np.nan)]:

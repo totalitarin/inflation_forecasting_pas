@@ -19,11 +19,16 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(len(app.metric), 3)
         self.assertIn('result', app.session_state)
         result = app.session_state['result']
+        self.assertIn('brent_change_lag_1', result['features'])
+        self.assertIn('key_rate_lag_6', result['features'])
+        self.assertEqual(len(result['features']), 17)
         raw = export_zip(result)
         with ZipFile(BytesIO(raw)) as z:
             self.assertEqual(len(z.namelist()), 8)
             b = pd.read_csv(z.open('Backtest.csv'))
             c = pd.read_csv(z.open('Calendar.csv'))
+            history = pd.read_csv(z.open('History.csv'))
+            self.assertTrue({'brent_mom', 'key_rate'}.issubset(history.columns))
             self.assertEqual(len(b), 108)
             self.assertFalse(c.date.duplicated().any())
             for model, g in b.groupby('model'):
