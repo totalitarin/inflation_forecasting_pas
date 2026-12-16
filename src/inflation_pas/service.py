@@ -7,7 +7,7 @@ from .data import make_features
 from .analysis import evaluate, forecast
 
 
-def run_analysis(history, months=36, include_macro=True, include_full=True):
+def run_analysis(history, months=36, include_macro=False, include_full=False):
     x, y, future = make_features(history, include_macro=include_macro, include_full=include_full)
     backtest, metrics = evaluate(x, y, history.cpi_mom, months)
     forecasts, coefficients = forecast(x, y, future, backtest)

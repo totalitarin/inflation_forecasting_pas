@@ -15,8 +15,8 @@ def main():
     parser = argparse.ArgumentParser(description='Прогноз месячной инфляции: LinearRegression и Ridge')
     parser.add_argument('--input', type=Path, help='CSV: date,cpi_mom[,usd_rub_mom,brent_mom,key_rate]')
     parser.add_argument('--download', action='store_true', help='Загрузить ИПЦ Audit-it и курс Банка России')
-    parser.add_argument('--macro', action='store_true', help='При сетевой загрузке добавить Brent и ключевую ставку')
-    parser.add_argument('--full', action='store_true', help='При сетевой загрузке добавить все 7 внешних факторов')
+    parser.add_argument('--macro', action='store_true', help='Использовать три внешних фактора; при --download также загрузить их')
+    parser.add_argument('--full', action='store_true', help='Использовать все 7 внешних факторов; при --download также загрузить их')
     parser.add_argument('--baseline', action='store_true', help='Исключить Brent и ставку из признаков для сравнения на том же CSV')
     parser.add_argument('--start-year', type=int, default=2010)
     parser.add_argument('--end-year', type=int, default=date.today().year)
@@ -25,9 +25,11 @@ def main():
     args = parser.parse_args()
     if bool(args.input) == args.download:
         parser.error('Укажите ровно один вариант: --input или --download')
-    history = (collect(args.start_year, args.end_year, Path('data/raw'), include_macro=args.macro, include_full=args.full)
+    use_macro = (args.macro or args.full) and not args.baseline
+    use_full = args.full and not args.baseline
+    history = (collect(args.start_year, args.end_year, Path('data/raw'), include_macro=use_macro, include_full=use_full)
                if args.download else load_csv(args.input))
-    x, y, future_x = make_features(history, include_macro=not args.baseline)
+    x, y, future_x = make_features(history, include_macro=use_macro, include_full=use_full)
     predictions, metrics = evaluate(x, y, history.cpi_mom, args.test_months)
     forecasts, coefficients = forecast(x, y, future_x, predictions)
     args.output.mkdir(parents=True, exist_ok=True)

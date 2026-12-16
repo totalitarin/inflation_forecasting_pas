@@ -14,17 +14,20 @@ from inflation_pas.service import run_analysis, export_zip
 
 st.set_page_config(page_title='Прогноз инфляции • ПАС', page_icon='📈', layout='wide')
 st.title('Прогноз месячной инфляции')
-st.caption('Россия · горизонт один месяц · линейная регрессия и Ridge')
+st.caption('Россия · горизонт один месяц · основная модель Ridge с USD/RUB, лагами инфляции и сезонностью')
 with st.sidebar:
     st.header('Данные и расчет')
     source = st.radio('Источник', ['Контрольный набор', 'Загрузить CSV', 'Обновить из сети'])
-    factors = st.selectbox('Факторы регрессии', ['Полный набор: 7 внешних факторов', 'USD/RUB + Brent + ключевая ставка', 'Базовая: USD/RUB'])
+    factors = st.selectbox('Факторы регрессии', ['Базовая: USD/RUB', 'USD/RUB + Brent + ключевая ставка', 'Полный набор: 7 внешних факторов'])
     include_full = factors == 'Полный набор: 7 внешних факторов'
     include_macro = factors != 'Базовая: USD/RUB'
     upload = st.file_uploader('CSV: date, cpi_mom и столбцы выбранных факторов', type=['csv']) if source == 'Загрузить CSV' else None
     months = st.selectbox('Месяцев для проверки', [12, 24, 36], index=2)
     first = st.number_input('Первый год', min_value=2010, max_value=date.today().year, value=2010) if source == 'Обновить из сети' else 2010
-    st.caption('ИПЦ: Audit-it; валюты, ставка и М2: Банк России; Brent: EIA/FRED; ИЦП и безработица: IMF IFS через DBnomics.')
+    if not include_macro:
+        st.caption('Основной вариант: 11 признаков. ИПЦ: Audit-it; USD/RUB: Банк России.')
+    else:
+        st.caption('ИПЦ: Audit-it; валюты, ставка и М2: Банк России; Brent: EIA/FRED; ИЦП и безработица: IMF IFS через DBnomics.')
     if include_full:
         st.caption('Полный контрольный набор: 10.2013–09.2024. Новые месяцы ИЦП и безработицы не подставляются искусственно. Набор из трёх факторов сохранён по 09.2026.')
     clicked = st.button('Запустить анализ', type='primary')
@@ -59,8 +62,12 @@ if clicked:
 if 'result' not in st.session_state:
     st.info('Выберите источник слева и нажмите «Запустить анализ». Для первого запуска используйте контрольный набор.')
     st.markdown('**Формат CSV:** первое число месяца в `date`, месячный прирост в `cpi_mom` (например, `0.8`, а не `100.8`). Не менее 72 непрерывных месяцев без пропусков; для проверки на 36 месяцах — не менее 84.')
-    st.caption('Три внешних фактора: usd_rub_mom и brent_mom — месячные изменения в %, key_rate — ставка на конец месяца в % годовых. Лаги инфляции и сезонность добавляются автоматически. Расширенный контрольный набор начинается в октябре 2013 года.')
-    st.caption('Полный набор также включает eur_rub_mom, m2_mom, ppi_mom (месячные изменения в %) и unemployment_rate (уровень безработицы в %). М2, ИЦП и безработица сдвигаются минимум на два месяца относительно целевого месяца.')
+    if include_macro:
+        st.caption('Три внешних фактора: usd_rub_mom и brent_mom — месячные изменения в %, key_rate — ставка на конец месяца в % годовых. Лаги инфляции и сезонность добавляются автоматически.')
+    else:
+        st.caption('Для основного варианта добавьте usd_rub_mom — месячное изменение курса USD/RUB в %. Лаги инфляции, курса и сезонность формируются автоматически.')
+    if include_full:
+        st.caption('Полный набор также включает eur_rub_mom, m2_mom, ppi_mom (месячные изменения в %) и unemployment_rate (уровень безработицы в %). М2, ИЦП и безработица сдвигаются минимум на два месяца относительно целевого месяца.')
     st.stop()
 
 r = st.session_state.result

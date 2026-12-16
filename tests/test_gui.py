@@ -19,20 +19,18 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(len(app.metric), 3)
         self.assertIn('result', app.session_state)
         result = app.session_state['result']
-        self.assertIn('brent_change_lag_1', result['features'])
-        self.assertIn('key_rate_lag_6', result['features'])
-        self.assertEqual(len(result['features']), 29)
-        self.assertIn('m2_mom_lag_2', result['features'])
-        self.assertIn('ppi_mom_lag_2', result['features'])
-        self.assertIn('unemployment_rate_lag_2', result['features'])
-        self.assertIn('eur_rub_mom_lag_1', result['features'])
+        self.assertEqual(len(result['features']), 11)
+        self.assertIn('usd_change_lag_1', result['features'])
+        self.assertNotIn('brent_change_lag_1', result['features'])
+        self.assertEqual(result['history'].index[-1], pd.Timestamp('2026-09-01'))
+        self.assertEqual(next(w for w in app.selectbox if w.label == 'Модель для просмотра').value, 'ridge')
         raw = export_zip(result)
         with ZipFile(BytesIO(raw)) as z:
             self.assertEqual(len(z.namelist()), 8)
             b = pd.read_csv(z.open('Backtest.csv'))
             c = pd.read_csv(z.open('Calendar.csv'))
             history = pd.read_csv(z.open('History.csv'))
-            self.assertTrue({'brent_mom', 'key_rate', 'm2_mom', 'ppi_mom', 'unemployment_rate', 'eur_rub_mom'}.issubset(history.columns))
+            self.assertEqual(set(history.columns), {'date', 'cpi_mom', 'usd_rub_mom'})
             self.assertEqual(len(b), 108)
             self.assertFalse(c.date.duplicated().any())
             for model, g in b.groupby('model'):
@@ -40,7 +38,7 @@ class GuiTests(unittest.TestCase):
                 self.assertAlmostEqual(g.absolute_error.mean(), expected)
         next(w for w in app.selectbox if w.label == 'Модель для просмотра').select('linear').run()
         self.assertEqual(len(app.exception), 0)
-        for factors, count in [('USD/RUB + Brent + ключевая ставка', 17), ('Базовая: USD/RUB', 11)]:
+        for factors, count in [('USD/RUB + Brent + ключевая ставка', 17), ('Полный набор: 7 внешних факторов', 29)]:
             next(w for w in app.selectbox if w.label == 'Факторы регрессии').select(factors).run()
             app.button[0].click().run()
             self.assertEqual(len(app.exception), 0)

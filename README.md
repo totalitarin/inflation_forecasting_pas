@@ -1,5 +1,12 @@
 # Прогноз месячной инфляции в Российской Федерации
 
+**Основной вариант по умолчанию — Ridge с USD/RUB, лагами инфляции и сезонностью (11 признаков).**
+В Streamlit выбран режим «Базовая: USD/RUB» и модель `ridge`; контрольная история — 01.2010–09.2026.
+Расширенные варианты с 3 и 7 внешними факторами сохранены как эксперименты и включаются явно.
+В сервисном API `run_analysis(history)` и в CLI без `--macro`/`--full` также используются только базовые признаки.
+На общем тесте 10.2021–09.2024 разница MAE базовой и полной Ridge составила лишь 0,0043 п.п.;
+выбор базовой сделан ради простоты, а не из-за строго меньшей ошибки на каждом периоде.
+
 Учебный проект по дисциплине «Проектирование аналитических систем». Реализована ПР3: обработка данных, обычная линейная регрессия и Ridge с лагами, временной бэктест и интерактивные графики. Горизонт — один месяц. GUI на Streamlit реализован в ПР4; для Power BI подготовлен комплект подключения.
 
 ## Быстрый запуск
@@ -64,7 +71,7 @@ python -m streamlit run app.py
 
 ## Регрессия с тремя внешними факторами
 
-В Streamlit этот вариант выбирается в списке факторов. По умолчанию теперь выбран полный набор из семи факторов, описанный ниже.
+В Streamlit этот вариант выбирается в списке факторов. По умолчанию выбран базовый вариант; полный набор из семи факторов доступен отдельно ниже.
 Контрольный набор `data/reference/monthly_macro.csv` содержит реальные месячные данные
 за октябрь 2013 — сентябрь 2026 года. Нефть представлена изменением среднемесячной
 цены Brent в долларах, ставка — значением на конец месяца в % годовых.
@@ -75,7 +82,7 @@ python -m streamlit run app.py
 # Сравнение на одной и той же истории и последних 36 месяцах
 python compare_factors.py --input data/reference/monthly_macro.csv --output reports/generated/macro_comparison
 # Расширенная модель и интерактивный HTML-отчёт
-python main.py --input data/reference/monthly_macro.csv --output reports/generated/macro
+python main.py --input data/reference/monthly_macro.csv --macro --output reports/generated/macro
 # Все четыре ряда из сети: инфляция и три внешних фактора
 python main.py --download --macro --start-year 2013
 ```
@@ -102,7 +109,7 @@ python -m streamlit run app.py
 # Сравнить 1, 3 и 7 факторов на одном периоде
 python compare_factors.py
 # HTML-отчёт полной модели
-python main.py --input data/reference/monthly_full.csv --output reports/generated/full
+python main.py --input data/reference/monthly_full.csv --full --output reports/generated/full
 # Пересобрать полный контрольный снимок из сетевых источников
 python build_full_snapshot.py
 ```
